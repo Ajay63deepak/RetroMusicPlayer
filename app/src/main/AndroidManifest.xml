@@ -321,6 +321,11 @@
         </receiver>
 
         <service
+            android:name=".appwidgets.SquareWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <service
             android:name=".service.MusicService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback"

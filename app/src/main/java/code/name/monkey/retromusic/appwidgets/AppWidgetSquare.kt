@@ -14,76 +14,92 @@
  */
 package code.name.monkey.retromusic.appwidgets
 
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.drawable.Drawable
 import android.widget.RemoteViews
+import code.name.monkey.appthemehelper.util.VersionUtils
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.appwidgets.base.BaseAppWidget
-import code.name.monkey.retromusic.glide.RetroGlideExtension
-import code.name.monkey.retromusic.glide.RetroGlideExtension.songCoverOptions
+import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.service.MusicService
-import code.name.monkey.retromusic.service.MusicService.Companion.ACTION_REWIND
-import code.name.monkey.retromusic.service.MusicService.Companion.ACTION_SKIP
+import code.name.monkey.retromusic.service.MusicService.Companion.ACTION_PLAY_FROM_WIDGET
 import code.name.monkey.retromusic.service.MusicService.Companion.ACTION_TOGGLE_PAUSE
-import com.bumptech.glide.Glide
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.target.Target
-import com.bumptech.glide.request.transition.Transition
+import code.name.monkey.retromusic.service.MusicService.Companion.QUEUE_CHANGED
 
 /**
- * 2x2 widget showing only the cover. Tap the top for next, the middle for play/pause and the
- * bottom for previous: widgets are never told about swipes.
+ * 2x2 widget showing only covers, stacked. Swipe up or down to browse the queue and tap a cover
+ * to play it, or to pause and resume the current one. Widgets are never told about swipes.
  */
 class AppWidgetSquare : BaseAppWidget() {
-    private var target: Target<Bitmap>? = null // for cancellation
 
     override fun defaultAppWidget(context: Context, appWidgetIds: IntArray) {
-        val views = RemoteViews(context.packageName, R.layout.app_widget_square)
-        views.setImageViewBitmap(R.id.image, createCover(context, null))
-        linkButtons(context, views)
-        pushUpdate(context, appWidgetIds, views)
+        pushUpdate(context, appWidgetIds, buildViews(context))
+    }
+
+    // A snapshot kept from before the last widget was removed would be out of date.
+    override fun onEnabled(context: Context) {
+        published = null
+    }
+
+    override fun notifyChange(service: MusicService, what: String) {
+        if (what == QUEUE_CHANGED) performUpdate(service, null) else super.notifyChange(service, what)
     }
 
     override fun performUpdate(service: MusicService, appWidgetIds: IntArray?) {
-        val views = RemoteViews(service.packageName, R.layout.app_widget_square)
-        val song = service.currentSong
+        val state = service.playingQueue.toList() to service.position
+        // Before the service has restored its queue, leave the widget on the saved one.
+        val changed = state != published && (published != null || state.first.isNotEmpty())
+        if (changed) published = state
 
-        linkButtons(service, views)
+        pushUpdate(service, appWidgetIds, buildViews(service))
 
-        service.runOnUiThread {
-            if (target != null) {
-                Glide.with(service).clear(target)
-            }
-            target = Glide.with(service)
-                .asBitmap()
-                .songCoverOptions(song)
-                .load(RetroGlideExtension.getSongModel(song))
-                .centerCrop()
-                .into(object : CustomTarget<Bitmap>(IMAGE_SIZE, IMAGE_SIZE) {
-                    override fun onResourceReady(
-                        resource: Bitmap,
-                        transition: Transition<in Bitmap>?,
-                    ) {
-                        update(resource)
-                    }
-
-                    override fun onLoadFailed(errorDrawable: Drawable?) {
-                        update(null)
-                    }
-
-                    override fun onLoadCleared(placeholder: Drawable?) {}
-
-                    private fun update(cover: Bitmap?) {
-                        views.setImageViewBitmap(R.id.image, createCover(service, cover))
-                        pushUpdate(service, appWidgetIds, views)
-                    }
-                })
+        if (changed) {
+            val manager = AppWidgetManager.getInstance(service)
+            val ids = appWidgetIds
+                ?: manager.getAppWidgetIds(ComponentName(service, javaClass))
+            manager.notifyAppWidgetViewDataChanged(ids, R.id.stack)
         }
     }
 
-    private fun createCover(context: Context, cover: Bitmap?): Bitmap {
+    @Suppress("DEPRECATION")
+    private fun buildViews(context: Context): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.app_widget_square)
+        views.setRemoteAdapter(R.id.stack, Intent(context, SquareWidgetService::class.java))
+        // The stack always starts at the current song, so showing it means showing the first one.
+        views.setDisplayedChild(R.id.stack, 0)
+        views.setPendingIntentTemplate(R.id.stack, buildTemplateIntent(context))
+
+        // Shown only while the queue is empty
+        views.setEmptyView(R.id.stack, R.id.image)
+        views.setImageViewBitmap(R.id.image, createCover(context, null))
+        views.setOnClickPendingIntent(
+            R.id.image,
+            buildPendingIntent(
+                context,
+                ACTION_TOGGLE_PAUSE,
+                ComponentName(context, MusicService::class.java)
+            )
+        )
+        return views
+    }
+
+    /** Mutable, so that each cover can add which song it is. */
+    private fun buildTemplateIntent(context: Context): PendingIntent {
+        val intent = Intent(context, MusicService::class.java).setAction(ACTION_PLAY_FROM_WIDGET)
+        var flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if (VersionUtils.hasS()) flags = flags or PendingIntent.FLAG_MUTABLE
+        return if (VersionUtils.hasOreo()) {
+            PendingIntent.getForegroundService(context, 0, intent, flags)
+        } else {
+            PendingIntent.getService(context, 0, intent, flags)
+        }
+    }
+
+    fun createCover(context: Context, cover: Bitmap?): Bitmap {
         val radius = IMAGE_SIZE * CORNER_FRACTION
         return createRoundedBitmap(
             getAlbumArtDrawable(context, cover),
@@ -96,28 +112,17 @@ class AppWidgetSquare : BaseAppWidget() {
         )!!
     }
 
-    private fun linkButtons(context: Context, views: RemoteViews) {
-        val serviceName = ComponentName(context, MusicService::class.java)
-        views.setOnClickPendingIntent(
-            R.id.button_prev,
-            buildPendingIntent(context, ACTION_REWIND, serviceName)
-        )
-        views.setOnClickPendingIntent(
-            R.id.button_toggle_play_pause,
-            buildPendingIntent(context, ACTION_TOGGLE_PAUSE, serviceName)
-        )
-        views.setOnClickPendingIntent(
-            R.id.button_next,
-            buildPendingIntent(context, ACTION_SKIP, serviceName)
-        )
-    }
-
     companion object {
 
         const val NAME = "app_widget_square"
 
-        private const val IMAGE_SIZE = 480
+        const val IMAGE_SIZE = 360
         private const val CORNER_FRACTION = 0.15f
+
+        /** Queue and position last sent by the service, null until it has sent one. */
+        @Volatile
+        var published: Pair<List<Song>, Int>? = null
+            private set
 
         private var mInstance: AppWidgetSquare? = null
 

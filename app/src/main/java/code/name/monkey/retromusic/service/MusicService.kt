@@ -717,6 +717,7 @@ class MusicService : MediaBrowserServiceCompat(),
                     ACTION_PLAY -> play()
                     ACTION_PLAY_PLAYLIST -> playFromPlaylist(intent)
                     ACTION_REWIND -> back(true)
+                    ACTION_PLAY_FROM_WIDGET -> playFromWidget(intent)
                     ACTION_SKIP -> playNextSong(true)
                     ACTION_STOP, ACTION_QUIT -> {
                         pendingQuit = false
@@ -848,6 +849,23 @@ class MusicService : MediaBrowserServiceCompat(),
 
     fun playPreviousSong(force: Boolean) {
         playSongAt(getPreviousPosition(force))
+    }
+
+    private fun playFromWidget(intent: Intent) {
+        val tapped = intent.getIntExtra(EXTRA_WIDGET_POSITION, -1)
+        val songId = intent.getLongExtra(EXTRA_WIDGET_SONG_ID, -1)
+        // The widget can be older than the queue, so trust the song id over the position.
+        val target = if (playingQueue.getOrNull(tapped)?.id == songId) {
+            tapped
+        } else {
+            playingQueue.indexOfFirst { it.id == songId }
+        }
+        when {
+            target == -1 -> return
+            target != position -> playSongAt(target)
+            isPlaying -> pause()
+            else -> play()
+        }
     }
 
     fun playSongAt(position: Int) {
@@ -1464,6 +1482,9 @@ class MusicService : MediaBrowserServiceCompat(),
         const val ACTION_STOP = "$RETRO_MUSIC_PACKAGE_NAME.stop"
         const val ACTION_SKIP = "$RETRO_MUSIC_PACKAGE_NAME.skip"
         const val ACTION_REWIND = "$RETRO_MUSIC_PACKAGE_NAME.rewind"
+        const val ACTION_PLAY_FROM_WIDGET = "$RETRO_MUSIC_PACKAGE_NAME.playfromwidget"
+        const val EXTRA_WIDGET_POSITION = "$RETRO_MUSIC_PACKAGE_NAME.widget_position"
+        const val EXTRA_WIDGET_SONG_ID = "$RETRO_MUSIC_PACKAGE_NAME.widget_song_id"
         const val ACTION_QUIT = "$RETRO_MUSIC_PACKAGE_NAME.quitservice"
         const val ACTION_PENDING_QUIT = "$RETRO_MUSIC_PACKAGE_NAME.pendingquitservice"
         const val INTENT_EXTRA_PLAYLIST = RETRO_MUSIC_PACKAGE_NAME + "intentextra.playlist"
