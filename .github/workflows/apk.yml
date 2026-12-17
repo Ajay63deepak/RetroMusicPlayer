@@ -1,0 +1,24 @@
+name: Test APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ square-widget ]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug APK
+        run: ./gradlew :app:assembleFdroidDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: square-widget-apk
+          path: app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk

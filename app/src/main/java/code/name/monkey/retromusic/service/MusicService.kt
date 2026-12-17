@@ -72,6 +72,7 @@ import code.name.monkey.retromusic.appwidgets.AppWidgetCircle
 import code.name.monkey.retromusic.appwidgets.AppWidgetClassic
 import code.name.monkey.retromusic.appwidgets.AppWidgetMD3
 import code.name.monkey.retromusic.appwidgets.AppWidgetSmall
+import code.name.monkey.retromusic.appwidgets.AppWidgetSquare
 import code.name.monkey.retromusic.appwidgets.AppWidgetText
 import code.name.monkey.retromusic.auto.AutoMediaIDHelper
 import code.name.monkey.retromusic.auto.AutoMusicProvider
@@ -159,6 +160,7 @@ class MusicService : MediaBrowserServiceCompat(),
     private val appWidgetText = AppWidgetText.instance
     private val appWidgetMd3 = AppWidgetMD3.instance
     private val appWidgetCircle = AppWidgetCircle.instance
+    private val appWidgetSquare = AppWidgetSquare.instance
     private val widgetIntentReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val command = intent.getStringExtra(EXTRA_APP_WIDGET_NAME)
@@ -191,6 +193,9 @@ class MusicService : MediaBrowserServiceCompat(),
 
                     AppWidgetCircle.NAME -> {
                         appWidgetCircle.performUpdate(this@MusicService, ids)
+                    }
+                    AppWidgetSquare.NAME -> {
+                        appWidgetSquare.performUpdate(this@MusicService, ids)
                     }
                 }
             }
@@ -1393,6 +1398,7 @@ class MusicService : MediaBrowserServiceCompat(),
         appWidgetText.notifyChange(this, what)
         appWidgetMd3.notifyChange(this, what)
         appWidgetCircle.notifyChange(this, what)
+        appWidgetSquare.notifyChange(this, what)
     }
 
     private fun setCustomAction(stateBuilder: PlaybackStateCompat.Builder) {
